@@ -22,17 +22,17 @@ Nix modules
   -> ADB or MemoryDevice apply
 ```
 
-`SourceProvider` resolves host-managed apps into normalized `LockEntry` values. `DelegateProvider` produces manual actions and prerequisite resources. The pure engine depends only on provider-independent model types; it does not import F-Droid, GitHub, Obtainium, or protocol crates.
+`SourceProvider` resolves host-managed apps into normalized `LockEntry` values; `DelegateProvider` emits manual actions and prerequisite resources. The pure engine depends only on provider-independent model types, without importing F-Droid, GitHub, Obtainium, or protocol crates.
 
 Official built-ins are statically linked Rust implementations:
 
 - `local`: local APK with optional SHA-256 pin;
 - `http`: exact URL plus required SHA-256;
 - `fdroid`: verified `index-v1.jar` plus repository certificate identity;
-- `github`: one release APK selected from a pinned tag or `latest` release;
+- `github`: one release APK from a pinned tag or `latest` release;
 - `obtainium`: delegated manual action with a per-user Obtainium prerequisite.
 
-External adapters use the same registries and capability checks. They do not bypass lock, package-name, signer, version, target-compatibility, hash, realization, or artifact-inspection checks.
+External adapters use the same registries and capability checks without bypassing lock, package-name, signer, version, target-compatibility, hash, realization, or artifact-inspection checks.
 
 ## Built-In Sources
 
@@ -66,7 +66,7 @@ apps."org.example.github" = {
 };
 ```
 
-GitHub authentication is read from `GITHUB_TOKEN` at runtime. The token is written to a mode-0600 temporary curl header file; it is never placed in command arguments, locks, plans, or manifests.
+GitHub authentication reads `GITHUB_TOKEN` at runtime and writes it to a mode-0600 temporary curl header file; it never appears in command arguments, locks, plans, or manifests.
 
 ## Delegated Apps
 
@@ -80,13 +80,13 @@ apps."org.example.app" = {
 };
 ```
 
-Each Android user gets an independent prerequisite when Obtainium is missing. Several apps for the same user share one prerequisite. Plan ordering follows explicit `dependsOn` edges; lexical naming is not used to infer dependencies.
+When Obtainium is missing, each Android user gets one independent prerequisite shared across that user's apps. Plan ordering follows explicit `dependsOn` edges; lexical naming does not imply dependencies.
 
-Obtainium actions are currently internal manual-plan instructions. android-manager does not modify Obtainium's database or claim that its old `{apps: [{id, url}]}` helper is importable. Obtainium's current schema-v2 backup contains full app records with required fields and double-encoded settings, so the incomplete helper was removed.
+Obtainium actions are currently internal manual-plan instructions; android-manager does not modify Obtainium's database. The old, incomplete `{apps: [{id, url}]}` helper was removed and is not claimed importable because Obtainium's current schema-v2 backup contains full app records with required fields and double-encoded settings.
 
 ## External Adapters
 
-External adapters must be declared and selected explicitly:
+Declare and select external adapters explicitly:
 
 ```nix
 androidManager.adapters.myResolver = {
@@ -110,11 +110,11 @@ androidManager.devices.phone.users.owner.apps."org.example.app" = {
 };
 ```
 
-An external delegate uses `kind = "delegate"`, capability `planDelegate`, and `management = "delegated"`.
+External delegates use `kind = "delegate"`, capability `planDelegate`, and `management = "delegated"`.
 
-Unknown source types are rejected. `source.type = "external"` never falls back to `$PATH` discovery and always requires a named adapter. Executables must be absolute paths. Runtime secret files must be absolute paths outside `/nix/store`.
+Unknown source types are rejected. `source.type = "external"` requires a named adapter and never falls back to `$PATH` discovery. Executables and runtime secret files require absolute paths, and secret files must live outside `/nix/store`.
 
-Adapter `config` and app `source.config` are public, normalized data. Keys that look like credentials are rejected by the Nix interface. Secrets may only be referenced through `environment.allow` or `environment.files`; values are read at runtime and are not serialized.
+Adapter `config` and app `source.config` hold public, normalized data; the Nix interface rejects credential-like keys. Reference secrets only through `environment.allow` or `environment.files`; values are read at runtime and never serialized.
 
 ## Protocol Version 1
 
@@ -166,9 +166,9 @@ Error response:
 }
 ```
 
-Version 1 fields and method semantics are stable. New optional capabilities or methods may be added without changing version 1. Incompatible envelope or existing-method changes require a new protocol version. Future device-backend and artifact-inspector adapter kinds are reserved design space, not implemented protocol methods.
+Version 1 fields and method semantics are stable: new optional capabilities or methods may be added within version 1, while incompatible envelope or existing-method changes require a new protocol version. Device-backend and artifact-inspector adapter kinds are reserved design space, not implemented protocol methods.
 
-### Authoring An Adapter
+### Authoring an Adapter
 
 An adapter should:
 
@@ -192,23 +192,20 @@ The host runner:
 - bounds request, stdout, and stderr sizes;
 - enforces a timeout and kills timed-out children;
 - rejects malformed JSON, invalid UTF-8, duplicate responses, mismatched IDs, method/result mismatches, capability drift, stderr output, and nonzero exits;
-- renders deterministic errors without including adapter output or environment values.
+- renders deterministic errors without adapter output or environment values.
 
 Adapter output is untrusted. The host verifies lock keys, source identity, package names, version metadata, signer pins, SHA-256 digests, realized bytes, inspected APK metadata, SDK constraints, and ABI compatibility.
 
 ## Plan Semantics
 
-Plans contain explicit dependency edges. Stable topological sorting rejects missing resources, duplicate resources, and cycles. Automatic changes are `create`, `update`, and `remove`; delegated and manual changes remain visible after automatic convergence but do not make `verify` report an automatic failure.
+Plans use explicit dependency edges; stable topological sorting rejects missing resources, duplicate resources, and cycles. Automatic changes are `create`, `update`, and `remove`; delegated and manual changes stay visible after automatic convergence without making `verify` report an automatic failure.
 
 ## Migration
 
 Phase 5 makes source selection explicit:
 
-- `source.type` is now one of `local`, `http`, `fdroid`, `github`, `obtainium`, or `external`;
-- external sources require `source.adapter`;
-- adapter-specific public options belong in `source.config`;
-- external adapter declarations live in `androidManager.adapters`;
-- plan changes may include `dependsOn`;
-- external locked sources retain their adapter identity.
+- `source.type` must be one of `local`, `http`, `fdroid`, `github`, `obtainium`, or `external`;
+- external sources require `source.adapter`, put adapter-specific public options in `source.config`, and declare adapters under `androidManager.adapters`;
+- plan changes may include `dependsOn`, and external locked sources retain their adapter identity.
 
-Existing Phase 1-4 built-in declarations remain valid. Replace any custom unknown `source.type` string with an explicit external adapter declaration.
+Existing Phase 1-4 built-in declarations remain valid; replace any custom unknown `source.type` string with an explicit external adapter declaration.
